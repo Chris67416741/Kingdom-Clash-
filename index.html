@@ -1,0 +1,597 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Kingdom Clash - Realistic Medieval Warfare</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background: #0a0a0c;
+            font-family: 'Inter', system-ui, -apple-system, sans-serif;
+            touch-action: none;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            color: #e2e8f0;
+        }
+        #game-container {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+        }
+        canvas {
+            background: #243b24; 
+            border: 2px solid rgba(255,255,255,0.05);
+            border-radius: 12px;
+            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.7);
+            max-width: 98vw;
+            max-height: 72vh;
+            cursor: crosshair;
+        }
+        .ui-panel {
+            width: 100%;
+            max-width: 700px;
+            padding: 16px;
+            background: rgba(15, 15, 20, 0.95);
+            backdrop-filter: blur(10px);
+            border-top: 1px solid rgba(255,255,255,0.1);
+            display: flex;
+            justify-content: space-around;
+            align-items: center;
+        }
+        .card {
+            width: 90px;
+            height: 125px;
+            background: #1e293b;
+            border: 2px solid rgba(255,255,255,0.1);
+            border-radius: 12px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: space-between;
+            cursor: pointer;
+            transition: all 0.2s ease-out;
+            user-select: none;
+            position: relative;
+        }
+        .card:hover:not(.disabled) {
+            transform: translateY(-5px);
+            border-color: #fbbf24;
+        }
+        .card.active {
+            border-color: #fbbf24;
+            background: #334155;
+            box-shadow: 0 0 15px rgba(251,191,36,0.2);
+        }
+        .card.disabled {
+            opacity: 0.3;
+            filter: grayscale(1);
+            cursor: not-allowed;
+        }
+        .elixir-badge {
+            position: absolute;
+            top: -8px;
+            left: -8px;
+            width: 24px;
+            height: 24px;
+            background: #7c3aed;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 800;
+            font-size: 12px;
+            color: white;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.3);
+        }
+        .elixir-bar-outer {
+            width: 90%;
+            max-width: 500px;
+            height: 10px;
+            background: #111;
+            border-radius: 100px;
+            margin: 12px 0;
+            overflow: hidden;
+        }
+        #elixir-fill {
+            height: 100%;
+            width: 0%;
+            background: #a855f7;
+            border-radius: 100px;
+            transition: width 0.3s ease-out;
+        }
+        .overlay {
+            position: absolute;
+            inset: 0;
+            background: #0a0a0c;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 1000;
+            padding: 24px;
+        }
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <!-- UI HUD -->
+    <div id="hud" class="hidden absolute top-4 left-0 right-0 z-10 pointer-events-none">
+        <div class="flex justify-center">
+            <div id="game-timer" class="text-white bg-black/40 backdrop-blur-md px-6 py-1 rounded-full font-mono text-xl border border-white/10">02:00</div>
+        </div>
+    </div>
+
+    <canvas id="gameCanvas" class="hidden"></canvas>
+
+    <!-- Elixir HUD -->
+    <div id="elixir-hud" class="hidden flex flex-col items-center w-full pb-6 z-10">
+        <div class="elixir-bar-outer">
+            <div id="elixir-fill"></div>
+        </div>
+        <div class="text-white/60 font-bold tracking-widest text-[10px] uppercase">
+            Elixir: <span id="elixir-count" class="text-white text-sm">0</span>
+        </div>
+    </div>
+
+    <!-- Battle Deck -->
+    <div class="ui-panel hidden z-10" id="card-dock"></div>
+
+    <!-- Main Menu -->
+    <div id="main-menu" class="overlay">
+        <div class="text-center mb-12">
+            <h1 class="text-5xl text-white font-light tracking-[0.5em] mb-2">KINGDOM</h1>
+            <h1 class="text-7xl text-white font-black tracking-tighter">CLASH</h1>
+        </div>
+        
+        <div class="mb-12 flex flex-col items-center">
+            <div class="flex gap-4">
+                <button onclick="setDifficulty('easy')" id="btn-easy" class="difficulty-btn px-6 py-2 rounded-full border border-white/10 text-white/40">SQUIRE</button>
+                <button onclick="setDifficulty('medium')" id="btn-medium" class="difficulty-btn px-6 py-2 rounded-full border border-yellow-600 text-yellow-600 bg-yellow-600/10">KNIGHT</button>
+                <button onclick="setDifficulty('hard')" id="btn-hard" class="difficulty-btn px-6 py-2 rounded-full border border-white/10 text-white/40">KING</button>
+            </div>
+        </div>
+
+        <div class="w-full max-w-2xl bg-white/5 p-8 rounded-3xl border border-white/10">
+            <h3 class="text-white/40 uppercase text-center text-[10px] font-black tracking-[0.4em] mb-6">Pick Your Army (<span id="deck-count">0</span>/4)</h3>
+            <div id="deck-builder-grid" class="grid grid-cols-4 gap-4 justify-items-center"></div>
+        </div>
+
+        <button id="start-btn" disabled onclick="startGame()" class="mt-12 opacity-30 bg-white text-black px-16 py-4 rounded-full font-black text-xl uppercase tracking-widest">To Battle</button>
+    </div>
+
+    <!-- Game Over -->
+    <div id="game-over" class="overlay hidden">
+        <h1 id="result-text" class="text-7xl text-white font-black mb-12 italic tracking-tighter">VICTORY</h1>
+        <button onclick="location.reload()" class="bg-white text-black px-12 py-4 rounded-full font-black text-lg">MAIN MENU</button>
+    </div>
+</div>
+
+<script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const elixirFill = document.getElementById('elixir-fill');
+    const elixirText = document.getElementById('elixir-count');
+    const gameTimerDisplay = document.getElementById('game-timer');
+    
+    const WIDTH = 600;
+    const HEIGHT = 1000;
+    canvas.width = WIDTH;
+    canvas.height = HEIGHT;
+
+    const RIVER_Y = HEIGHT / 2;
+    const BRIDGES = [
+        { x: 130, y: RIVER_Y, w: 90, h: 80 },
+        { x: WIDTH - 130, y: RIVER_Y, w: 90, h: 80 }
+    ];
+
+    const Assets = {
+        drawUnitBase: (ctx, x, y, size, side, bob) => {
+            const teamColor = side === 'player' ? '#3b82f6' : '#ef4444';
+            ctx.fillStyle = 'rgba(0,0,0,0.2)';
+            ctx.beginPath(); ctx.ellipse(x, y + size/2, size/1.2, size/4, 0, 0, Math.PI*2); ctx.fill();
+            ctx.save();
+            ctx.translate(x, y + bob);
+            return teamColor;
+        },
+
+        drawKnight: (ctx, x, y, size, side, bob) => {
+            const team = Assets.drawUnitBase(ctx, x, y, size, side, bob);
+            ctx.fillStyle = '#94a3b8';
+            ctx.beginPath(); ctx.roundRect(-size/2.5, -size/2, size/1.25, size, 4); ctx.fill();
+            ctx.fillStyle = team; ctx.fillRect(-size/2.5, -size/4, size/1.25, size/4);
+            ctx.fillStyle = '#64748b'; ctx.beginPath(); ctx.roundRect(-size/3, -size/1.1, size/1.5, size/2, 4); ctx.fill();
+            ctx.strokeStyle = '#f8fafc'; ctx.lineWidth = 3;
+            ctx.beginPath(); ctx.moveTo(size/2.5, 0); ctx.lineTo(size/1.2, -size/2); ctx.stroke();
+            ctx.restore();
+        },
+
+        drawArcher: (ctx, x, y, size, side, bob) => {
+            const team = Assets.drawUnitBase(ctx, x, y, size, side, bob);
+            ctx.fillStyle = team;
+            ctx.beginPath(); ctx.moveTo(-size/2, size/2); ctx.lineTo(0, -size/2); ctx.lineTo(size/2, size/2); ctx.fill();
+            ctx.fillStyle = '#fde68a'; ctx.beginPath(); ctx.arc(0, -size/2, size/3, 0, Math.PI*2); ctx.fill();
+            ctx.strokeStyle = '#451a03'; ctx.lineWidth = 2;
+            ctx.beginPath(); ctx.arc(size/3, 0, size/2, -1, 1); ctx.stroke();
+            ctx.restore();
+        },
+
+        drawGiant: (ctx, x, y, size, side, bob) => {
+            const team = Assets.drawUnitBase(ctx, x, y, size, side, bob/2);
+            ctx.fillStyle = '#92400e';
+            ctx.beginPath(); ctx.roundRect(-size/2.2, -size/2, size/1.1, size, 8); ctx.fill();
+            ctx.fillStyle = team; ctx.fillRect(-size/2.2, size/8, size/1.1, size/4);
+            ctx.fillStyle = '#27272a'; ctx.beginPath(); ctx.ellipse(0, -size/2.2, size/2, size/4, 0, 0, Math.PI*2); ctx.fill();
+            ctx.restore();
+        },
+
+        drawWizard: (ctx, x, y, size, side, bob) => {
+            const team = Assets.drawUnitBase(ctx, x, y, size, side, bob);
+            ctx.fillStyle = '#1e1b4b';
+            ctx.beginPath(); ctx.moveTo(-size/2, size/2); ctx.lineTo(0, -size); ctx.lineTo(size/2, size/2); ctx.fill();
+            ctx.fillStyle = team; ctx.beginPath(); ctx.arc(0, -size/3, size/4, 0, Math.PI*2); ctx.fill();
+            ctx.strokeStyle = '#818cf8'; ctx.lineWidth = 2;
+            ctx.beginPath(); ctx.moveTo(-size/2, size/2); ctx.lineTo(-size/2, -size/1.2); ctx.stroke();
+            ctx.restore();
+        },
+
+        drawCavalry: (ctx, x, y, size, side, bob) => {
+            const team = Assets.drawUnitBase(ctx, x, y, size, side, bob);
+            
+            // Horse Legs
+            ctx.fillStyle = '#3f2b1d';
+            ctx.fillRect(-size/2, size/4, 6, 12);
+            ctx.fillRect(size/4, size/4, 6, 12);
+            
+            // Horse Body
+            ctx.beginPath(); ctx.ellipse(0, size/8, size/1.2, size/2.5, 0, 0, Math.PI*2); ctx.fill();
+            
+            // Horse Neck & Head
+            ctx.save();
+            ctx.translate(size/1.5, -size/4);
+            ctx.rotate(-0.5);
+            ctx.beginPath(); ctx.roundRect(0, 0, size/2, size/3, 4); ctx.fill();
+            ctx.restore();
+
+            // Rider
+            ctx.fillStyle = team;
+            ctx.beginPath(); ctx.roundRect(-size/4, -size/1.8, size/2, size/2, 4); ctx.fill();
+            ctx.fillStyle = '#94a3b8'; ctx.beginPath(); ctx.arc(0, -size/1.8, size/4, 0, Math.PI*2); ctx.fill();
+            
+            // Lance
+            ctx.strokeStyle = '#d1d5db'; ctx.lineWidth = 3;
+            ctx.beginPath(); ctx.moveTo(0, -size/4); ctx.lineTo(size*1.2, -size/2); ctx.stroke();
+            
+            ctx.restore();
+        }
+    };
+
+    const ALL_CARDS = {
+        knight: { name: 'Knight', hp: 1350, dmg: 180, range: 45, speed: 0.8, cost: 3, size: 36, icon: '🛡️', draw: Assets.drawKnight },
+        archer: { name: 'Archers', hp: 500, dmg: 60, range: 240, speed: 1.0, cost: 2, size: 28, count: 2, icon: '🏹', draw: Assets.drawArcher },
+        giant: { name: 'Giant', hp: 3800, dmg: 240, range: 55, speed: 0.5, cost: 5, size: 60, buildingOnly: true, icon: '🪵', draw: Assets.drawGiant },
+        wizard: { name: 'Wizard', hp: 650, dmg: 220, range: 250, speed: 0.8, cost: 4, size: 32, icon: '✨', draw: Assets.drawWizard },
+        spearman: { name: 'Spearmen', hp: 400, dmg: 90, range: 80, speed: 1.1, cost: 2, count: 3, size: 26, icon: '🔱', draw: Assets.drawKnight },
+        shield: { name: 'Sentinel', hp: 2000, dmg: 80, range: 45, speed: 0.6, cost: 4, size: 42, icon: '🏰', draw: Assets.drawKnight },
+        crossbow: { name: 'Marksman', hp: 450, dmg: 45, range: 320, speed: 0.8, cost: 3, size: 30, icon: '🎯', draw: Assets.drawArcher },
+        cavalry: { name: 'Lancer', hp: 1250, dmg: 290, range: 50, speed: 1.7, cost: 5, size: 50, icon: '🐎', draw: Assets.drawCavalry }
+    };
+
+    let state = {
+        running: false,
+        difficulty: 'medium',
+        selectedDeck: [],
+        elixir: 5,
+        selectedCard: null,
+        units: [],
+        towers: [],
+        projectiles: [],
+        lastTime: 0,
+        enemyDecisionTimer: 0,
+        gameTimeSeconds: 120,
+    };
+
+    function renderDeckBuilder() {
+        const grid = document.getElementById('deck-builder-grid');
+        grid.innerHTML = '';
+        Object.keys(ALL_CARDS).forEach(key => {
+            const card = ALL_CARDS[key];
+            const div = document.createElement('div');
+            div.className = `card ${state.selectedDeck.includes(key) ? 'active' : ''}`;
+            div.innerHTML = `
+                <div class="elixir-badge">${card.cost}</div>
+                <div class="text-[9px] uppercase font-black text-white/30 pt-4">${card.name}</div>
+                <div class="text-3xl flex-grow flex items-center justify-center">${card.icon}</div>
+                <div class="h-1 w-8 bg-white/5 mb-3 rounded-full"></div>
+            `;
+            div.onclick = () => toggleCardInDeck(key);
+            grid.appendChild(div);
+        });
+    }
+
+    function toggleCardInDeck(key) {
+        if (state.selectedDeck.includes(key)) {
+            state.selectedDeck = state.selectedDeck.filter(k => k !== key);
+        } else if (state.selectedDeck.length < 4) {
+            state.selectedDeck.push(key);
+        }
+        document.getElementById('deck-count').innerText = state.selectedDeck.length;
+        const startBtn = document.getElementById('start-btn');
+        if (state.selectedDeck.length === 4) {
+            startBtn.disabled = false;
+            startBtn.style.opacity = "1";
+            startBtn.style.cursor = "pointer";
+        } else {
+            startBtn.disabled = true;
+            startBtn.style.opacity = "0.3";
+            startBtn.style.cursor = "not-allowed";
+        }
+        renderDeckBuilder();
+    }
+
+    function setDifficulty(lvl) {
+        state.difficulty = lvl;
+        document.querySelectorAll('.difficulty-btn').forEach(btn => {
+            btn.className = "difficulty-btn px-6 py-2 rounded-full border border-white/10 text-white/40";
+        });
+        document.getElementById(`btn-${lvl}`).className = "difficulty-btn px-6 py-2 rounded-full border border-yellow-600 text-yellow-600 bg-yellow-600/10";
+    }
+
+    function initTowers() {
+        state.towers = [
+            { id: 'p_king', side: 'player', x: WIDTH/2, y: HEIGHT - 100, hp: 5150, maxHp: 5150, range: 350, dmg: 110, w: 90, h: 110, isKing: true, shootTimer: 0 },
+            { id: 'p_l', side: 'player', x: 130, y: HEIGHT - 280, hp: 3052, maxHp: 3052, range: 280, dmg: 95, w: 70, h: 90 },
+            { id: 'p_r', side: 'player', x: WIDTH - 130, y: HEIGHT - 280, hp: 3052, maxHp: 3052, range: 280, dmg: 95, w: 70, h: 90 },
+            { id: 'e_king', side: 'enemy', x: WIDTH/2, y: 100, hp: 5150, maxHp: 5150, range: 350, dmg: 110, w: 90, h: 110, isKing: true, shootTimer: 0 },
+            { id: 'e_l', side: 'enemy', x: 130, y: 280, hp: 3052, maxHp: 3052, range: 280, dmg: 95, w: 70, h: 90 },
+            { id: 'e_r', side: 'enemy', x: WIDTH - 130, y: 280, hp: 3052, maxHp: 3052, range: 280, dmg: 95, w: 70, h: 90 }
+        ];
+    }
+
+    function spawnUnit(typeKey, x, y, side) {
+        const config = ALL_CARDS[typeKey];
+        const count = config.count || 1;
+        for (let i = 0; i < count; i++) {
+            const offset = (i - (count - 1) / 2) * 40;
+            state.units.push({
+                ...config,
+                type: typeKey,
+                x: x + (count > 1 ? offset : 0),
+                y,
+                side,
+                currentHp: config.hp,
+                attackTimer: 0,
+                bob: Math.random() * Math.PI
+            });
+        }
+    }
+
+    function update(dt) {
+        if (!state.running) return;
+
+        state.gameTimeSeconds -= dt;
+        if (state.gameTimeSeconds <= 0) endGame(state.towers[0].hp >= state.towers[3].hp);
+
+        const elixirMultiplier = state.gameTimeSeconds < 60 ? 2 : 1;
+        const rate = (state.difficulty === 'easy' ? 0.35 : state.difficulty === 'hard' ? 0.6 : 0.45) * elixirMultiplier;
+        state.elixir = Math.min(10, state.elixir + dt * rate);
+        
+        elixirFill.style.width = (state.elixir / 10) * 100 + '%';
+        elixirText.innerText = Math.floor(state.elixir);
+        gameTimerDisplay.innerText = `${Math.floor(state.gameTimeSeconds/60)}:${String(Math.floor(state.gameTimeSeconds%60)).padStart(2,'0')}`;
+
+        // Projectiles
+        for (let i = state.projectiles.length - 1; i >= 0; i--) {
+            const p = state.projectiles[i];
+            const dx = p.target.x - p.x;
+            const dy = p.target.y - p.y;
+            const d = Math.hypot(dx, dy);
+            if (d < 15) {
+                if (p.target.currentHp !== undefined) p.target.currentHp -= p.dmg;
+                else p.target.hp -= p.dmg;
+                state.projectiles.splice(i, 1);
+            } else {
+                p.x += (dx/d) * 14; p.y += (dy/d) * 14;
+            }
+        }
+
+        // Enemy AI
+        state.enemyDecisionTimer += dt;
+        if (state.enemyDecisionTimer > 4.5) {
+            state.enemyDecisionTimer = 0;
+            const keys = state.selectedDeck.length > 0 ? state.selectedDeck : Object.keys(ALL_CARDS);
+            const key = keys[Math.floor(Math.random() * keys.length)];
+            spawnUnit(key, Math.random() * WIDTH, 100, 'enemy');
+        }
+
+        // Towers
+        state.towers.forEach(t => {
+            if (t.hp > 0) {
+                t.shootTimer = (t.shootTimer || 0) - dt;
+                const target = state.units.find(u => u.side !== t.side && Math.hypot(u.x - t.x, u.y - t.y) < t.range);
+                if (target && t.shootTimer <= 0) {
+                    state.projectiles.push({ x: t.x, y: t.y, target, dmg: t.dmg, side: t.side });
+                    t.shootTimer = 1.1;
+                }
+            }
+        });
+
+        // Units
+        state.units.forEach((u, idx) => {
+            if (u.currentHp <= 0) { state.units.splice(idx, 1); return; }
+            u.bob += dt * 6;
+
+            let target = null;
+            let minDist = 2000;
+            state.towers.forEach(t => {
+                if (t.side !== u.side && t.hp > 0) {
+                    const d = Math.hypot(u.x - t.x, u.y - t.y);
+                    if (d < minDist) { minDist = d; target = t; }
+                }
+            });
+
+            if (target) {
+                const dist = Math.hypot(u.x - target.x, u.y - target.y);
+                if (dist > u.range) {
+                    const ang = Math.atan2(target.y - u.y, target.x - u.x);
+                    u.x += Math.cos(ang) * u.speed;
+                    u.y += Math.sin(ang) * u.speed;
+                } else {
+                    u.attackTimer += dt;
+                    if (u.attackTimer > 1.3) {
+                        u.attackTimer = 0;
+                        if (u.range > 60) state.projectiles.push({ x: u.x, y: u.y, target, dmg: u.dmg, side: u.side });
+                        else target.hp -= u.dmg;
+                    }
+                }
+            }
+        });
+
+        if (state.towers[3].hp <= 0) endGame(true);
+        if (state.towers[0].hp <= 0) endGame(false);
+    }
+
+    function draw() {
+        ctx.clearRect(0, 0, WIDTH, HEIGHT);
+        
+        // Field
+        ctx.fillStyle = '#243b24';
+        ctx.fillRect(0, 0, WIDTH, HEIGHT);
+
+        // Grid (Subtle)
+        ctx.strokeStyle = 'rgba(255,255,255,0.02)';
+        for(let i=0; i<WIDTH; i+=50) { ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, HEIGHT); ctx.stroke(); }
+        for(let i=0; i<HEIGHT; i+=50) { ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(WIDTH, i); ctx.stroke(); }
+
+        // River
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(0, RIVER_Y - 40, WIDTH, 80);
+
+        // Bridges
+        ctx.fillStyle = '#334155';
+        BRIDGES.forEach(b => {
+            ctx.fillRect(b.x - b.w/2, b.y - b.h/2, b.w, b.h);
+            ctx.strokeStyle = '#475569'; ctx.lineWidth = 2;
+            ctx.strokeRect(b.x - b.w/2, b.y - b.h/2, b.w, b.h);
+        });
+
+        // Towers
+        state.towers.forEach(t => {
+            if (t.hp <= 0) return;
+            
+            const accent = t.side === 'player' ? '#3b82f6' : '#ef4444';
+            ctx.fillStyle = '#1e293b';
+            ctx.beginPath(); ctx.roundRect(t.x - t.w/2, t.y - t.h/2, t.w, t.h, 8); ctx.fill();
+            ctx.fillStyle = '#334155';
+            ctx.beginPath(); ctx.roundRect(t.x - t.w/2, t.y - t.h/2, t.w, 20, 4); ctx.fill();
+            
+            // Tower HP Number & Bar
+            const barW = 80;
+            ctx.fillStyle = 'rgba(0,0,0,0.6)';
+            ctx.beginPath(); ctx.roundRect(t.x - barW/2, t.y - t.h/2 - 25, barW, 12, 6); ctx.fill();
+            ctx.fillStyle = accent;
+            ctx.beginPath(); ctx.roundRect(t.x - barW/2, t.y - t.h/2 - 25, barW * (t.hp/t.maxHp), 12, 6); ctx.fill();
+            
+            ctx.fillStyle = '#fff';
+            ctx.font = 'bold 10px Inter';
+            ctx.textAlign = 'center';
+            ctx.fillText(Math.ceil(t.hp), t.x, t.y - t.h/2 - 15);
+        });
+
+        // Units
+        state.units.forEach(u => {
+            const bobVal = Math.sin(u.bob) * 2;
+            u.draw(ctx, u.x, u.y, u.size, u.side, bobVal);
+            
+            // Unit HP
+            const hColor = u.side === 'player' ? '#3b82f6' : '#ef4444';
+            ctx.fillStyle = 'rgba(0,0,0,0.4)';
+            ctx.beginPath(); ctx.roundRect(u.x - 15, u.y - u.size - 8, 30, 4, 2); ctx.fill();
+            ctx.fillStyle = hColor;
+            ctx.beginPath(); ctx.roundRect(u.x - 15, u.y - u.size - 8, 30 * (u.currentHp/u.hp), 4, 2); ctx.fill();
+        });
+
+        // Projectiles
+        state.projectiles.forEach(p => {
+            ctx.fillStyle = p.side === 'player' ? '#fbbf24' : '#ef4444';
+            ctx.beginPath(); ctx.arc(p.x, p.y, 4, 0, Math.PI*2); ctx.fill();
+        });
+    }
+
+    function gameLoop(time) {
+        const dt = Math.min(0.1, (time - state.lastTime) / 1000);
+        state.lastTime = time;
+        update(dt);
+        draw();
+        if (state.running) requestAnimationFrame(gameLoop);
+    }
+
+    function startGame() {
+        document.getElementById('main-menu').classList.add('hidden');
+        document.getElementById('gameCanvas').classList.remove('hidden');
+        document.getElementById('hud').classList.remove('hidden');
+        document.getElementById('elixir-hud').classList.remove('hidden');
+        const dock = document.getElementById('card-dock');
+        dock.classList.remove('hidden');
+        dock.innerHTML = '';
+        state.selectedDeck.forEach(key => {
+            const card = ALL_CARDS[key];
+            const el = document.createElement('div');
+            el.className = 'card';
+            el.dataset.key = key;
+            el.innerHTML = `
+                <div class="elixir-badge">${card.cost}</div>
+                <div class="text-[9px] uppercase font-black text-white/30 pt-4">${card.name}</div>
+                <div class="text-3xl flex-grow flex items-center justify-center">${card.icon}</div>
+                <div class="h-1 w-8 bg-white/5 mb-3 rounded-full"></div>
+            `;
+            el.onclick = () => selectCard(key);
+            dock.appendChild(el);
+        });
+
+        state.running = true;
+        initTowers();
+        requestAnimationFrame(gameLoop);
+    }
+
+    function selectCard(key) {
+        if (!state.running || state.elixir < ALL_CARDS[key].cost) return;
+        state.selectedCard = state.selectedCard === key ? null : key;
+        document.querySelectorAll('.card').forEach(c => c.classList.toggle('active', c.dataset.key === key && state.selectedCard));
+    }
+
+    function endGame(win) {
+        state.running = false;
+        document.getElementById('game-over').classList.remove('hidden');
+        document.getElementById('result-text').innerText = win ? "VICTORY" : "DEFEAT";
+        document.getElementById('result-text').style.color = win ? "#fbbf24" : "#ef4444";
+    }
+
+    canvas.addEventListener('mousedown', (e) => {
+        if (!state.selectedCard || !state.running) return;
+        const rect = canvas.getBoundingClientRect();
+        const x = (e.clientX - rect.left) * (WIDTH / rect.width);
+        const y = (e.clientY - rect.top) * (HEIGHT / rect.height);
+        
+        if (y > RIVER_Y + 50 && state.elixir >= ALL_CARDS[state.selectedCard].cost) {
+            state.elixir -= ALL_CARDS[state.selectedCard].cost;
+            spawnUnit(state.selectedCard, x, y, 'player');
+            state.selectedCard = null;
+            document.querySelectorAll('.card').forEach(c => c.classList.remove('active'));
+        }
+    });
+
+    renderDeckBuilder();
+    setDifficulty('medium');
+</script>
+</body>
+</html>
